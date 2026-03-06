@@ -1,33 +1,36 @@
 import {Graphics} from 'js-shared';
 import Output from '~/Output';
 import {waitForLoad} from '~/utils';
-// import {isUrl, isDataUrl, waitForLoad} from '~/utils';
 
+/**
+ * Receives an image source and produces resized output in various formats.
+ */
 export default class {
   /**
-   * @type {HTMLImageElement|HTMLCanvasElement|string} Image data of the conversion source.
+   * The original image source to resize.
+   * @type {HTMLImageElement|HTMLCanvasElement|string}
    */
   private target: HTMLImageElement|HTMLCanvasElement|string;
 
   /**
-   * @param {HTMLImageElement|HTMLCanvasElement|string} target HTMLImageElement, HTMLCanvasElement, image URL, image in DataURL format.
+   * Creates a Scissor instance.
+   *
+   * @param {HTMLImageElement|HTMLCanvasElement|string} target Image element, canvas element, image URL, or Data URL.
    */
   constructor(target: HTMLImageElement|HTMLCanvasElement|string) {
-    // // If the image is a string, it returns an error if it is not in URL or DataURL format.
-    // if (typeof target === 'string' && (!isUrl(target) && !isDataUrl(target)))
-    //   throw new TypeError('The parameters must be HTMLImageElement, HTMLCanvasElement, URL string, DataURL string');
     this.target = target;
   }
 
   /**
-   * Resizes the image and returns an "Output" object that can retrieve the resized image data in various formats.
-   * 
-   * @param {number|null}                           width  Resize width. If the width is omitted, the height of the parameter is required.
-   * @param {number|null}                           height Resize height. If the height is omitted, the parameter width is required.
-   * @param {'fill'|'cover'|'contain'}              options.fit Image embedding method in the area after resizing, default is 'fill'.
-   * @param {string}                                options.background Background color, default is '#000'.
-   * @param {'image/webp'|'image/png'|'image/jpeg'} options.format Image format after resizing, default is 'image/png'.
-   * @param {Promise<Output>}                       Returns an "output" object that can retrieve resized image data in various formats.
+   * Resizes the image and returns an Output object for retrieving the result in various formats.
+   *
+   * @param  {number|null}                           width            Resize width. Pass null to auto-calculate from height.
+   * @param  {number|null}                           height           Resize height. Pass null or omit to auto-calculate from width.
+   * @param  {'fill'|'cover'|'contain'}              options.fit      How the image fits the target area. Defaults to 'fill'.
+   * @param  {string}                                options.background Background fill color. Defaults to '#000'.
+   * @param  {'image/webp'|'image/png'|'image/jpeg'} options.format   Output image MIME type. Defaults to 'image/png'.
+   * @return {Promise<Output>} An Output object that provides the resized image as Base64, Blob, or HTMLImageElement.
+   * @throws {Error} If both width and height are omitted.
    */
   public async resize(
     width: number|null,
@@ -38,45 +41,48 @@ export default class {
       format?: 'image/webp'|'image/png'|'image/jpeg'
     }
   ): Promise<Output> {
-    // Width or height required.
     if (!width && !height)
       throw new Error('Width or height required');
 
-    // Initialize options.
+    // Merge user options with defaults.
     opts = Object.assign({
       fit: 'fill',
       background: '#000',
       format: 'image/png'
     }, opts||{});
 
-    // If the image is a URL string, convert the URL to an Img element.
+    // Resolve the target to a loaded HTMLImageElement or HTMLCanvasElement.
     let target = this.target;
     if (typeof target === 'string') {
-    // if (typeof target === 'string' && (isUrl(target) || isDataUrl(target))) {
+      // Load the image from URL or Data URL string.
       const img = new Image();
       img.src = target as string;
       await waitForLoad(img);
       target = img;
     } else if (target instanceof HTMLImageElement)
+      // Wait for the image element to finish loading.
       await waitForLoad(target);
 
-    // Raw image dimensions
+    // Get the original image dimensions and aspect ratio.
     const dim = Graphics.getMediaDimensions(target);
     const sr = dim.height / dim.width;
 
-    // Calculate resize value if no resize value is set.
+    // Auto-calculate the missing dimension to preserve aspect ratio.
     if (!width)
       width = dim.width * height! / dim.height;
     if (!height)
       height = dim.height * width / dim.width;
+
+    // Destination aspect ratio.
     const dr = height / width;
 
-    // Canvas drawing image dimensions.
+    // Calculate draw position and size based on fit mode.
     let sx = 0;
     let sy = 0;
     let sw = width;
     let sh = height;
     if (opts.fit === 'contain') {
+      // Scale the image to fit entirely within the target area, letterboxing if needed.
       if (sr < dr) {
         sh = width * sr;
         sy = (height - sh) / 2;
@@ -85,6 +91,7 @@ export default class {
         sx = (width - sw) / 2;
       }
     } else if (opts.fit === 'cover') {
+      // Scale the image to fill the target area completely, cropping overflow.
       if (sr > dr) {
         sh = width * sr;
         sy = (height - sh) / 2;
@@ -93,6 +100,9 @@ export default class {
         sx = (width - sw) / 2;
       }
     }
+    // 'fill' uses the target dimensions directly (no aspect ratio correction).
+
+    // Create a canvas at the target dimensions and draw the resized image.
     const cvs = document.createElement('canvas');
     cvs.setAttribute('width', width.toString());
     cvs.setAttribute('height', height.toString());
